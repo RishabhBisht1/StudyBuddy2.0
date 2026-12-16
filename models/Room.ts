@@ -1,6 +1,6 @@
 /**
  * @file models/Room.ts
- * @description Defines the Mongoose Room schema with captain ownership, lifecycle status, and participant stay timestamps.
+ * @description Defines the Mongoose Room schema with captain ownership, guest metadata, solo/expiry timers, and participant stay timestamps.
  * @usedBy features/rooms/server/roomService.ts
  */
 import mongoose, { Schema, Document, Model } from "mongoose";
@@ -11,6 +11,7 @@ export interface IRoomParticipant {
   userId: mongoose.Types.ObjectId;
   name: string;
   image: string;
+  isGuest: boolean;
   joinedAt: Date;
   leftAt: Date | null;
 }
@@ -21,7 +22,13 @@ export interface IRoom extends Document {
   name: string;
   topic: string;
   captainId: mongoose.Types.ObjectId;
+  isPrivate: boolean;
+  isGuestRoom: boolean;
   status: RoomStatus;
+  soloSince: Date | null;
+  pendingEndAt: Date | null;
+  lastHeartbeatAt: Date;
+  expiresAt: Date;
   endedAt: Date | null;
   participants: IRoomParticipant[];
   createdAt: Date;
@@ -44,6 +51,10 @@ const RoomParticipantSchema = new Schema<IRoomParticipant>(
       type: String,
       trim: true,
       default: "",
+    },
+    isGuest: {
+      type: Boolean,
+      default: false,
     },
     joinedAt: {
       type: Date,
@@ -87,12 +98,38 @@ const RoomSchema = new Schema<IRoom>(
       required: true,
       index: true,
     },
+    isPrivate: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    isGuestRoom: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     status: {
       type: String,
       enum: ["active", "ended"],
       default: "active",
       required: true,
       index: true,
+    },
+    soloSince: {
+      type: Date,
+      default: null,
+    },
+    pendingEndAt: {
+      type: Date,
+      default: null,
+    },
+    lastHeartbeatAt: {
+      type: Date,
+      default: Date.now,
+    },
+    expiresAt: {
+      type: Date,
+      default: () => new Date(Date.now() + 4 * 60 * 60 * 1000),
     },
     endedAt: {
       type: Date,
@@ -109,7 +146,10 @@ const RoomSchema = new Schema<IRoom>(
   }
 );
 
-RoomSchema.index({ status: 1, createdAt: -1 });
+RoomSchema.index({ status: 1, isPrivate: 1, createdAt: -1 });
+RoomSchema.index({ status: 1, expiresAt: 1 });
+RoomSchema.index({ status: 1, soloSince: 1 });
+RoomSchema.index({ status: 1, pendingEndAt: 1 });
 
 // Prevent OverwriteModelError during Next.js dev hot reloads
 const Room: Model<IRoom> =

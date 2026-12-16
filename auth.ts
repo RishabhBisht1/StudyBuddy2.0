@@ -1,16 +1,38 @@
 /**
  * @file auth.ts
- * @description Configures Auth.js (NextAuth v5) with Google, GitHub, and Nodemailer OTP providers backed by MongoDBAdapter and JWT sessions.
+ * @description Configures Auth.js (NextAuth v5) with Google, GitHub, Nodemailer OTP, and Guest Credentials providers backed by MongoDBAdapter and JWT sessions.
  * @usedBy proxy.ts, app/api/auth/[...nextauth]/route.ts, app/api/profile/route.ts, app/dashboard/page.tsx, app/profile/page.tsx
  */
 import crypto from "crypto";
+import mongoose from "mongoose";
 import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import GitHubProvider from "next-auth/providers/github"
 import Nodemailer from "next-auth/providers/nodemailer";//Auth.js provider wrapper
 import { MongoDBAdapter } from "@auth/mongodb-adapter";
 import nodemailer from "nodemailer";//Node.js SMTP email client library
 import client from "@/lib/db";
+import { connectDB } from "@/lib/mongoose";
+import GuestLead from "@/models/GuestLead";
+
+const GUEST_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function extractClientIp(request: Request): string {
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const firstIp = forwardedFor.split(",")[0]?.trim();
+    if (firstIp) return firstIp;
+  }
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+
+  return "unknown";
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // MongoDBAdapter connects NextAuth.js to MongoDB (lib\db.ts) for storing user accounts, sessions, and verification tokens
@@ -19,6 +41,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
   // Keep JWT sessions so proxy.ts can verify cookies without DB calls on every route
   session: { strategy: "jwt" },
+  trustHost: true,
 
   pages: {
     signIn: "/login",
@@ -68,13 +91,63 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
       },
     }),
+    Credentials({
+      id: "guest",
+      name: "Guest Preview",
+      credentials: {
+        name: { label: "Name", type: "text" },
+        email: { label: "Email", type: "email" },
+      },
+      async authorize(credentials, request) {
+        const name =
+          typeof credentials?.name === "string" ? credentials.name.trim() : "";
+        const email =
+          typeof credentials?.email === "string"
+            ? credentials.email.trim().toLowerCase()
+            : "";
+
+        if (
+          name.length < 2 ||
+          name.length > 80 ||
+          email.length > 160 ||
+          !GUEST_EMAIL_REGEX.test(email)
+        ) {
+          return null;
+        }
+
+        const guestId = new mongoose.Types.ObjectId().toString();
+        const ipAddress = extractClientIp(request);
+        const userAgent = (request.headers.get("user-agent") ?? "").slice(
+          0,
+          300
+        );
+
+        await connectDB();
+        await GuestLead.create({
+          guestId,
+          name,
+          email,
+          ipAddress,
+          userAgent,
+        });
+
+        return {
+          id: guestId,
+          name,
+          email,
+          image: null,
+          isGuest: true,
+        };
+      },
+    }),
   ],
   callbacks: {
     jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id;
+        token.isGuest = Boolean(user.isGuest);
       }
-      if (trigger === "update" && session) {
+      if (trigger === "update" && session && !token.isGuest) {
         if ("name" in session) {
           token.name =
             typeof session.name === "string" && session.name.trim()
@@ -95,6 +168,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (token.id) {
           session.user.id = token.id as string;
         }
+        session.user.isGuest = Boolean(token.isGuest);
         if (token.name !== undefined) {
           session.user.name = token.name as string | null;
         }

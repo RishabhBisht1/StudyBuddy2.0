@@ -18,6 +18,12 @@ export async function GET() {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (session.user.isGuest) {
+    return NextResponse.json(
+      { error: "Guest sessions do not have a saved profile." },
+      { status: 403 }
+    );
+  }
 
   await connectDB();
   const user = await User.findById(session.user.id).lean();
@@ -34,6 +40,12 @@ export async function PATCH(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session.user.isGuest) {
+    return NextResponse.json(
+      { error: "Sign in with a verified account to save profile changes." },
+      { status: 403 }
+    );
   }
 
   let body: unknown;

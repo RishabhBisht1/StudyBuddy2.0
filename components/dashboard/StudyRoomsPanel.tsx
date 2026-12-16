@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw } from "lucide-react";
+import { Globe, Lock, RefreshCw } from "lucide-react";
 import type { ActiveRoomSummary } from "@/features/rooms/types";
 
 interface StudyRoomsPanelProps {
@@ -23,6 +23,7 @@ export default function StudyRoomsPanel({ silentMode }: StudyRoomsPanelProps) {
   const [isLoadingRooms, setIsLoadingRooms] = useState(true);
   const [roomName, setRoomName] = useState("");
   const [roomTopic, setRoomTopic] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
   const [createError, setCreateError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
 
@@ -66,6 +67,7 @@ export default function StudyRoomsPanel({ silentMode }: StudyRoomsPanelProps) {
         body: JSON.stringify({
           name: trimmedName,
           topic: roomTopic.trim() || "Quiet collaborative study",
+          isPrivate,
         }),
       });
       const data = (await res.json()) as {
@@ -80,6 +82,7 @@ export default function StudyRoomsPanel({ silentMode }: StudyRoomsPanelProps) {
 
       setRoomName("");
       setRoomTopic("");
+      setIsPrivate(false);
       router.push(`/room/${encodeURIComponent(data.room.roomId)}`);
     } catch {
       setCreateError("Network error while creating room.");
@@ -178,6 +181,39 @@ export default function StudyRoomsPanel({ silentMode }: StudyRoomsPanelProps) {
               onChange={(e) => setRoomTopic(e.target.value)}
               className="w-full rounded-xl border border-[#E5E0D8] bg-[#FAF9F5] px-3 py-2 text-sm text-[#1C1B18] placeholder:text-[#9A968E] focus:border-[#1B4332] focus:outline-none"
             />
+            <div className="space-y-1.5 pt-0.5">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPrivate(false)}
+                  className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                    !isPrivate
+                      ? "border-[#1B4332] bg-[#E3EAE5] text-[#1B4332]"
+                      : "border-[#E5E0D8] bg-[#FAF9F5] text-[#53524f] hover:bg-[#EFECE6]"
+                  }`}
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  Public
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPrivate(true)}
+                  className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                    isPrivate
+                      ? "border-[#C85A2B] bg-[#FBEAE2] text-[#9B3B14]"
+                      : "border-[#E5E0D8] bg-[#FAF9F5] text-[#53524f] hover:bg-[#EFECE6]"
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Private
+                </button>
+              </div>
+              <p className="text-[11px] text-[#6B6963]">
+                {isPrivate
+                  ? "Hidden from the public list — only joinable with the Room ID."
+                  : "Listed under Open study rooms so anyone can join."}
+              </p>
+            </div>
             {createError && (
               <p className="text-xs text-[#9B3B14]">{createError}</p>
             )}
@@ -306,9 +342,16 @@ export default function StudyRoomsPanel({ silentMode }: StudyRoomsPanelProps) {
               className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#E5E0D8] bg-white/80 px-4 py-3 text-left transition-colors hover:bg-white disabled:opacity-60"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-[#1C1B18]">
-                  {room.name}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate text-sm font-medium text-[#1C1B18]">
+                    {room.name}
+                  </p>
+                  {room.isGuestRoom && (
+                    <span className="shrink-0 rounded-full bg-[#FBEAE2] px-2 py-0.5 text-[10px] font-semibold text-[#9B3B14]">
+                      Guest Preview
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-xs text-[#53524f]">
                   {room.activeCount} in room ·{" "}
                   <span className="font-mono">{room.roomId}</span>

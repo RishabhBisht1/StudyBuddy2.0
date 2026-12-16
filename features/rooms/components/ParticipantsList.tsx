@@ -56,7 +56,7 @@ export default function ParticipantsList() {
                 )}
 
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <p className="truncate text-xs font-semibold text-[#1C1B18]">
                       {displayName}
                       {participant.isLocal ? " (You)" : ""}
@@ -65,6 +65,11 @@ export default function ParticipantsList() {
                       <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#E3EAE5] px-1.5 py-0.5 text-[10px] font-semibold text-[#1B4332]">
                         <Crown className="h-2.5 w-2.5" />
                         Captain
+                      </span>
+                    )}
+                    {meta.isGuest && (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-[#FBEAE2] px-1.5 py-0.5 text-[10px] font-semibold text-[#9B3B14]">
+                        Guest
                       </span>
                     )}
                   </div>

@@ -9,6 +9,7 @@ export interface RoomParticipantSummary {
   userId: string;
   name: string;
   image: string | null;
+  isGuest?: boolean;
   joinedAt: string;
   leftAt: string | null;
 }
@@ -18,8 +19,12 @@ export interface ActiveRoomSummary {
   name: string;
   topic: string;
   captainId: string;
+  isPrivate: boolean;
+  isGuestRoom: boolean;
   status: RoomStatus;
   activeCount: number;
+  soloSince: string | null;
+  expiresAt: string;
   createdAt: string;
 }
 
@@ -28,10 +33,15 @@ export interface RoomDetail {
   name: string;
   topic: string;
   captainId: string;
+  isPrivate: boolean;
+  isGuestRoom: boolean;
   status: RoomStatus;
+  soloSince: string | null;
+  expiresAt: string;
 }
 
 export interface LiveKitParticipantMetadata {
   image?: string | null;
   isCaptain?: boolean;
+  isGuest?: boolean;
 }

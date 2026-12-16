@@ -60,7 +60,10 @@ async function RoomContent({
   }
 
   const isCaptain = room.captainId === session.user.id;
-  return <RoomView initialRoom={room} isCaptain={isCaptain} />;
+  const isGuest = Boolean(session.user.isGuest);
+  return (
+    <RoomView initialRoom={room} isCaptain={isCaptain} isGuest={isGuest} />
+  );
 }
 
 export default function RoomPage({

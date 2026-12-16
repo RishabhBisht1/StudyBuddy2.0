@@ -68,6 +68,7 @@ async function DashboardContent() {
         name: session.user.name ?? null,
         email: session.user.email ?? null,
         image: session.user.image ?? null,
+        isGuest: Boolean(session.user.isGuest),
       }}
     />
   );

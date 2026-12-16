@@ -26,7 +26,12 @@ export default function Navbar() {
   const pathname = usePathname();
   const [imgFailed, setImgFailed] = useState(false);
 
+  if (pathname?.startsWith("/room")) {
+    return null;
+  }
+
   const user = session?.user;
+  const isGuest = Boolean(user?.isGuest);
   const displayName = user?.name || user?.email?.split("@")[0] || "Scholar";
 
   return (
@@ -69,42 +74,68 @@ export default function Navbar() {
             Dashboard
           </Link>
 
-          <Link
-            href="/profile"
-            title="Your Details"
-            className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-colors ${
-              pathname === "/profile"
-                ? "border-[#DCE5DF] bg-[#E3EAE5] text-[#1B4332]"
-                : "border-[#E5E0D8] bg-[#EFECE6]/70 text-[#1C1B18] hover:bg-[#E5E0D8]/60"
-            }`}
-          >
-            {isValidImageUrl(user.image) && !imgFailed ? (
-              <Image
-                key={user.image}
-                src={user.image}
-                alt={displayName}
-                width={26}
-                height={26}
-                unoptimized
-                onError={() => setImgFailed(true)}
-                className="h-6 w-6 rounded-full object-cover"
-              />
-            ) : (
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1B4332] text-[11px] font-semibold text-[#FAF9F5]">
+          {isGuest ? (
+            <div
+              title="Guest preview session"
+              className="flex items-center gap-2 rounded-xl border border-[#F2D5C8] bg-[#FBEAE2]/70 px-3 py-1.5 text-[#1C1B18]"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#C85A2B] text-[11px] font-semibold text-[#FAF9F5]">
                 {getInitials(user.name, user.email)}
               </span>
-            )}
-            <span className="max-w-35 truncate text-sm font-medium">
-              {displayName}
-            </span>
-          </Link>
+              <span className="max-w-35 truncate text-sm font-medium">
+                {displayName}
+              </span>
+              <span className="rounded-full bg-[#FAF9F5] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#9B3B14] uppercase">
+                Guest
+              </span>
+            </div>
+          ) : (
+            <Link
+              href="/profile"
+              title="Your Details"
+              className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-colors ${
+                pathname === "/profile"
+                  ? "border-[#DCE5DF] bg-[#E3EAE5] text-[#1B4332]"
+                  : "border-[#E5E0D8] bg-[#EFECE6]/70 text-[#1C1B18] hover:bg-[#E5E0D8]/60"
+              }`}
+            >
+              {isValidImageUrl(user.image) && !imgFailed ? (
+                <Image
+                  key={user.image}
+                  src={user.image}
+                  alt={displayName}
+                  width={26}
+                  height={26}
+                  unoptimized
+                  onError={() => setImgFailed(true)}
+                  className="h-6 w-6 rounded-full object-cover"
+                />
+              ) : (
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1B4332] text-[11px] font-semibold text-[#FAF9F5]">
+                  {getInitials(user.name, user.email)}
+                </span>
+              )}
+              <span className="max-w-35 truncate text-sm font-medium">
+                {displayName}
+              </span>
+            </Link>
+          )}
+
+          {isGuest && (
+            <Link
+              href="/login"
+              className="rounded-xl bg-[#1B4332] px-4 py-2 text-sm font-medium text-[#FAF9F5] transition-colors hover:bg-[#143326]"
+            >
+              Sign in
+            </Link>
+          )}
 
           <button
             type="button"
             onClick={() => signOut({ redirectTo: "/" })}
             className="cursor-pointer rounded-xl border border-[#E5E0D8] bg-[#FAF9F5] px-4 py-2 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#EFECE6]"
           >
-            Sign out
+            {isGuest ? "Exit Guest" : "Sign out"}
           </button>
         </nav>
       ) : (

@@ -25,6 +25,7 @@ export async function POST(
     userId: session.user.id,
     userName: displayName,
     userImage: session.user.image ?? null,
+    isGuest: Boolean(session.user.isGuest),
   });
 
   if (result.status === "not_found") {

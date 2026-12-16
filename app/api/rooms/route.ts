@@ -8,6 +8,7 @@ import { auth } from "@/auth";
 import {
   createRoomAsCaptain,
   listActiveRooms,
+  RoomQuotaError,
 } from "@/features/rooms/server/roomService";
 
 export async function GET() {
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
   const record = body as Record<string, unknown>;
   const name = typeof record.name === "string" ? record.name.trim() : "";
   const topic = typeof record.topic === "string" ? record.topic.trim() : "";
+  const isPrivate = record.isPrivate === true;
 
   if (name.length < 2 || name.length > 80) {
     return NextResponse.json(
@@ -57,13 +59,22 @@ export async function POST(request: Request) {
   const displayName =
     session.user.name?.trim() || session.user.email?.split("@")[0] || "Scholar";
 
-  const room = await createRoomAsCaptain({
-    userId: session.user.id,
-    name,
-    topic: topic.slice(0, 80),
-    userName: displayName,
-    userImage: session.user.image ?? null,
-  });
+  try {
+    const room = await createRoomAsCaptain({
+      userId: session.user.id,
+      name,
+      topic: topic.slice(0, 80),
+      isPrivate,
+      isGuest: Boolean(session.user.isGuest),
+      userName: displayName,
+      userImage: session.user.image ?? null,
+    });
 
-  return NextResponse.json({ room }, { status: 201 });
+    return NextResponse.json({ room }, { status: 201 });
+  } catch (error) {
+    if (error instanceof RoomQuotaError) {
+      return NextResponse.json({ error: error.message }, { status: 429 });
+    }
+    throw error;
+  }
 }

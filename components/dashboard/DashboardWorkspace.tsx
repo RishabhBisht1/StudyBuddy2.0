@@ -182,9 +182,16 @@ export default function DashboardWorkspace({ user }: DashboardWorkspaceProps) {
             </span>
           )}
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#1C1B18] sm:text-3xl">
-              Welcome back, {firstName}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-[#1C1B18] sm:text-3xl">
+                Welcome back, {firstName}
+              </h1>
+              {user.isGuest && (
+                <span className="rounded-full border border-[#F2D5C8] bg-[#FBEAE2] px-2.5 py-0.5 text-xs font-semibold text-[#9B3B14]">
+                  Guest Preview
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-sm text-[#53524f]">
               {user.email ?? "Signed in"} · Studying{" "}
               <span className="font-medium text-[#1C1B18]">

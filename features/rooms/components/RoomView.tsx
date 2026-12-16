@@ -1,29 +1,62 @@
 /**
  * @file features/rooms/components/RoomView.tsx
- * @description Main study room client container managing LiveKit connection, camera grid, controls, and participant list.
+ * @description Main study room client container managing LiveKit connection, heartbeats, solo/guest countdowns, tab-close cleanup, and participant controls.
  * @usedBy app/room/[roomId]/page.tsx
  */
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
+import {
+  LiveKitRoom,
+  RoomAudioRenderer,
+  useParticipants,
+} from "@livekit/components-react";
 import { DisconnectReason, LogLevel, setLogLevel } from "livekit-client";
-import { Check, Copy, Crown } from "lucide-react";
+import { Check, Clock, Copy, Crown, Globe, Lock } from "lucide-react";
 import type { RoomDetail } from "@/features/rooms/types";
 import CameraGrid from "./CameraGrid";
 import ParticipantsList from "./ParticipantsList";
 import RoomControls from "./RoomControls";
 
+const SOLO_TIMEOUT_MS = 20 * 60 * 1000;
+const HEARTBEAT_INTERVAL_MS = 45 * 1000;
+
 interface RoomViewProps {
   initialRoom: RoomDetail;
   isCaptain: boolean;
+  isGuest?: boolean;
 }
 
 function navigateToDashboard() {
   window.location.href = "/dashboard";
 }
 
-export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
+function formatRemaining(ms: number): string {
+  const clampedSeconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(clampedSeconds / 60);
+  const seconds = clampedSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function LiveParticipantSync({
+  onCountChange,
+}: {
+  onCountChange: (count: number) => void;
+}) {
+  const participants = useParticipants();
+
+  useEffect(() => {
+    onCountChange(participants.length);
+  }, [participants.length, onCountChange]);
+
+  return null;
+}
+
+export default function RoomView({
+  initialRoom,
+  isCaptain,
+  isGuest = false,
+}: RoomViewProps) {
   const [token, setToken] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,8 +65,15 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
     null
   );
   const [copied, setCopied] = useState(false);
+  const [soloSince, setSoloSince] = useState<string | null>(
+    initialRoom.soloSince
+  );
+  const [expiresAt, setExpiresAt] = useState<string>(initialRoom.expiresAt);
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   const manualExitRef = useRef(false);
+  const participantCountRef = useRef(1);
+  const prevCountRef = useRef<number | null>(null);
 
   useEffect(() => {
     // Prevent expected WebRTC DataChannel close logs during server-side room deletion from triggering Next.js error overlay
@@ -61,6 +101,7 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
         const data = (await res.json()) as {
           token?: string;
           serverUrl?: string;
+          room?: RoomDetail;
           error?: string;
         };
 
@@ -74,6 +115,10 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
         if (!cancelled) {
           setToken(data.token);
           setServerUrl(data.serverUrl);
+          if (data.room) {
+            setSoloSince(data.room.soloSince);
+            setExpiresAt(data.room.expiresAt);
+          }
         }
       } catch {
         if (!cancelled) {
@@ -88,20 +133,109 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
     };
   }, [initialRoom.roomId]);
 
-  useEffect(() => {
-    if (isCaptain) return;
+  const sendHeartbeat = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/rooms/${encodeURIComponent(initialRoom.roomId)}/heartbeat`,
+        { method: "POST" }
+      );
+      const data = (await res.json()) as {
+        status?: "ok" | "ended";
+        reason?: "solo_timeout" | "expired" | "ended";
+        soloSince?: string | null;
+        expiresAt?: string;
+      };
 
+      if (res.status === 410 || data.status === "ended") {
+        manualExitRef.current = true;
+        if (data.reason === "solo_timeout") {
+          setEndedMessage(
+            "Room closed after 20 minutes with only 1 participant. Returning to dashboard..."
+          );
+        } else if (data.reason === "expired") {
+          setEndedMessage(
+            "This room session reached its time limit. Returning to dashboard..."
+          );
+        } else {
+          setEndedMessage("This study room has ended. Returning to dashboard...");
+        }
+        setTimeout(() => {
+          navigateToDashboard();
+        }, 1800);
+        return;
+      }
+
+      if (res.ok && data.status === "ok") {
+        if (data.soloSince !== undefined) {
+          setSoloSince(data.soloSince);
+        }
+        if (data.expiresAt) {
+          setExpiresAt(data.expiresAt);
+        }
+      }
+    } catch {
+      // Transient network hiccup; next interval will retry
+    }
+  }, [initialRoom.roomId]);
+
+  useEffect(() => {
+    if (!token || endedMessage || disconnectedMessage || error) return;
+
+    const heartbeatTimer = window.setInterval(() => {
+      void sendHeartbeat();
+    }, HEARTBEAT_INTERVAL_MS);
+
+    return () => window.clearInterval(heartbeatTimer);
+  }, [token, endedMessage, disconnectedMessage, error, sendHeartbeat]);
+
+  useEffect(() => {
+    if (!token || endedMessage || disconnectedMessage || error) return;
+
+    const tickTimer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+
+    return () => window.clearInterval(tickTimer);
+  }, [token, endedMessage, disconnectedMessage, error]);
+
+  useEffect(() => {
     function handlePageHide() {
-      if (!manualExitRef.current) {
+      if (manualExitRef.current) return;
+      if (!isCaptain) {
         navigator.sendBeacon(
           `/api/rooms/${encodeURIComponent(initialRoom.roomId)}/leave`
+        );
+      } else if (isGuest || participantCountRef.current <= 1) {
+        // 15s grace window so page refreshes survive while closed tabs still clean up
+        navigator.sendBeacon(
+          `/api/rooms/${encodeURIComponent(initialRoom.roomId)}/leave?grace=1`
         );
       }
     }
 
     window.addEventListener("pagehide", handlePageHide);
     return () => window.removeEventListener("pagehide", handlePageHide);
-  }, [initialRoom.roomId, isCaptain]);
+  }, [initialRoom.roomId, isCaptain, isGuest]);
+
+  const handleParticipantCountChange = useCallback(
+    (count: number) => {
+      participantCountRef.current = count;
+      const prevCount = prevCountRef.current;
+      prevCountRef.current = count;
+
+      if (count >= 2) {
+        setSoloSince(null);
+      }
+
+      if (
+        prevCount !== null &&
+        ((prevCount < 2 && count >= 2) || (prevCount >= 2 && count === 1))
+      ) {
+        void sendHeartbeat();
+      }
+    },
+    [sendHeartbeat]
+  );
 
   const handleBeforeExit = useCallback(() => {
     manualExitRef.current = true;
@@ -139,13 +273,17 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
         navigator.sendBeacon(
           `/api/rooms/${encodeURIComponent(initialRoom.roomId)}/leave`
         );
+      } else if (isGuest || participantCountRef.current <= 1) {
+        navigator.sendBeacon(
+          `/api/rooms/${encodeURIComponent(initialRoom.roomId)}/leave?grace=1`
+        );
       }
 
       setDisconnectedMessage(
         "Disconnected from the study room. Reconnect to resume your camera and microphone."
       );
     },
-    [initialRoom.roomId, isCaptain]
+    [initialRoom.roomId, isCaptain, isGuest]
   );
 
   async function handleCopyRoomId() {
@@ -239,6 +377,15 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
     );
   }
 
+  const soloRemainingMs =
+    nowMs !== null && soloSince
+      ? new Date(soloSince).getTime() + SOLO_TIMEOUT_MS - nowMs
+      : null;
+  const guestExpiryMs =
+    nowMs !== null && initialRoom.isGuestRoom
+      ? new Date(expiresAt).getTime() - nowMs
+      : null;
+
   return (
     <div className="px-6 py-6 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-5">
@@ -254,8 +401,46 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
                   Captain
                 </span>
               )}
+              {initialRoom.isGuestRoom && (
+                <span className="inline-flex items-center rounded-full bg-[#FBEAE2] px-2.5 py-0.5 text-xs font-semibold text-[#9B3B14]">
+                  Guest Preview
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  initialRoom.isPrivate
+                    ? "bg-[#FBEAE2] text-[#9B3B14]"
+                    : "bg-[#EFECE6] text-[#53524f]"
+                }`}
+              >
+                {initialRoom.isPrivate ? (
+                  <>
+                    <Lock className="h-3 w-3" />
+                    Private
+                  </>
+                ) : (
+                  <>
+                    <Globe className="h-3 w-3" />
+                    Public
+                  </>
+                )}
+              </span>
             </div>
-            <p className="mt-0.5 text-xs text-[#53524f]">{initialRoom.topic}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#53524f]">
+              <span>{initialRoom.topic}</span>
+              {soloRemainingMs !== null && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#EFECE6] px-2 py-0.5 font-medium text-[#53524f]">
+                  <Clock className="h-3 w-3" />
+                  Solo auto-close in {formatRemaining(soloRemainingMs)}
+                </span>
+              )}
+              {guestExpiryMs !== null && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#FBEAE2]/80 px-2 py-0.5 font-medium text-[#9B3B14]">
+                  <Clock className="h-3 w-3" />
+                  Preview limit {formatRemaining(guestExpiryMs)}
+                </span>
+              )}
+            </div>
           </div>
 
           <button
@@ -281,6 +466,7 @@ export default function RoomView({ initialRoom, isCaptain }: RoomViewProps) {
           onDisconnected={handleDisconnected}
           className="space-y-5"
         >
+          <LiveParticipantSync onCountChange={handleParticipantCountChange} />
           <RoomAudioRenderer />
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">

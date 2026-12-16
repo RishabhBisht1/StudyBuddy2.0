@@ -21,11 +21,13 @@ export async function POST(
   const displayName =
     session.user.name?.trim() || session.user.email?.split("@")[0] || "Scholar";
 
+  const isGuest = Boolean(session.user.isGuest);
   const result = await joinRoomById({
     roomId,
     userId: session.user.id,
     userName: displayName,
     userImage: session.user.image ?? null,
+    isGuest,
   });
 
   if (result.status === "not_found") {
@@ -46,6 +48,7 @@ export async function POST(
     name: displayName,
     image: session.user.image ?? null,
     isCaptain,
+    isGuest,
   });
 
   return NextResponse.json({

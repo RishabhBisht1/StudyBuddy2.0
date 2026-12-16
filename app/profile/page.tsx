@@ -64,6 +64,10 @@ async function ProfileContent() {
     redirect("/login");
   }
 
+  if (session.user.isGuest) {
+    redirect("/dashboard");
+  }
+
   await connectDB();
   const dbUser = session.user.id
     ? await User.findById(session.user.id).lean()
